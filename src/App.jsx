@@ -216,7 +216,7 @@ function buildGraph(template, viewport) {
   return { nodes, edges };
 }
 
-function Toolbar({ activeId, onSelectTemplate, onReset, onAddNode, onAddCenter }) {
+function Toolbar({ activeId, onSelectTemplate, onReset, onAddNode, onAddCenter, onNewCustom }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
       {templates.map((tpl) => (
@@ -250,38 +250,50 @@ function Toolbar({ activeId, onSelectTemplate, onReset, onAddNode, onAddCenter }
       >
         Добавить новую карточку
       </button>
+      <button
+        className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-100"
+        onClick={onNewCustom}
+      >
+        Создать новую свою схему
+      </button>
     </div>
   );
 }
 
 function SavedList({ saved, onLoad, onRemove }) {
-  if (!saved.length) return null;
+  const hasSaved = saved.length > 0;
   return (
-    <div className="h-full rounded-2xl border border-slate-200 bg-white p-4 shadow-sm text-sm text-slate-700">
+    <div className="h-full min-h-[85vh] rounded-2xl border border-slate-200 bg-white p-4 shadow-sm text-sm text-slate-700">
       <h3 className="text-lg font-semibold text-slate-900">Мои схемы (автосохранения)</h3>
-      <div className="mt-2 space-y-2 max-h-[78vh] overflow-y-auto pr-1">
-        {saved.map((item) => (
-          <div key={item.id} className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 px-3 py-2">
-            <div>
-              <div className="font-semibold text-slate-900">{item.name}</div>
-              <div className="text-[11px] text-slate-500">{new Date(item.ts).toLocaleString('ru-RU')}</div>
+      <div className="mt-2 space-y-2 max-h-[80vh] overflow-y-auto pr-1">
+        {hasSaved ? (
+          saved.map((item) => (
+            <div key={item.id} className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 px-3 py-2">
+              <div>
+                <div className="font-semibold text-slate-900">{item.name}</div>
+                <div className="text-[11px] text-slate-500">{new Date(item.ts).toLocaleString('ru-RU')}</div>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => onLoad(item)}
+                  className="rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
+                >
+                  Открыть
+                </button>
+                <button
+                  onClick={() => onRemove(item.id)}
+                  className="rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                >
+                  Удалить
+                </button>
+              </div>
             </div>
-            <div className="flex gap-2">
-              <button
-                onClick={() => onLoad(item)}
-                className="rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
-              >
-                Открыть
-              </button>
-              <button
-                onClick={() => onRemove(item.id)}
-                className="rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-100"
-              >
-                Удалить
-              </button>
-            </div>
+          ))
+        ) : (
+          <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 px-3 py-4 text-center text-xs text-slate-500">
+            Пока нет сохранённых схем. Создайте свою и мы её запишем автоматически.
           </div>
-        ))}
+        )}
       </div>
     </div>
   );
@@ -325,6 +337,7 @@ export default function ChemistryApp() {
   const [activeTemplateId, setActiveTemplateId] = useState('custom');
   const [nodes, setNodes, onNodesChange] = useNodesState([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState([]);
+  const [currentSaveId, setCurrentSaveId] = useState(null);
   const [selectedNodeId, setSelectedNodeId] = useState('');
   const [editingId, setEditingId] = useState('');
   const [editingTitle, setEditingTitle] = useState('');
@@ -358,6 +371,7 @@ export default function ChemistryApp() {
           setActiveTemplateId('custom');
           setNodes(parsed.nodes);
           setEdges(parsed.edges);
+          setCurrentSaveId(parsed.currentSaveId || null);
           return;
         }
         if (parsed.activeTemplateId && parsed.activeTemplateId !== 'custom') {
@@ -378,7 +392,7 @@ export default function ChemistryApp() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_STATE, JSON.stringify({ nodes, edges, activeTemplateId }));
+    localStorage.setItem(STORAGE_STATE, JSON.stringify({ nodes, edges, activeTemplateId, currentSaveId }));
     if (activeTemplateId === 'custom') {
       const hasContent = nodes.some((n) => {
         const label = (n.data?.label || '').trim();
@@ -386,20 +400,29 @@ export default function ChemistryApp() {
         return label || detail;
       });
       if (!hasContent) return;
+      const snapshotId = currentSaveId ?? crypto.randomUUID();
       const snapshot = {
-        id: crypto.randomUUID(),
+        id: snapshotId,
         name: nodes.find((n) => n.data?.isCenter)?.data?.label || 'Своя схема',
         ts: Date.now(),
         nodes,
         edges,
       };
       setSavedSchemes((prev) => {
-        const next = [snapshot, ...prev].slice(0, 7);
+        const idx = prev.findIndex((s) => s.id === snapshotId);
+        let next;
+        if (idx >= 0) {
+          next = [...prev];
+          next[idx] = snapshot;
+        } else {
+          next = [snapshot, ...prev].slice(0, 7);
+        }
         localStorage.setItem(STORAGE_SAVED, JSON.stringify(next));
         return next;
       });
+      if (!currentSaveId) setCurrentSaveId(snapshotId);
     }
-  }, [nodes, edges, activeTemplateId]);
+  }, [nodes, edges, activeTemplateId, currentSaveId]);
 
   const recomputeSize = useCallback(() => {
     if (!wrapperRef.current) return;
@@ -445,6 +468,7 @@ export default function ChemistryApp() {
 
   const selectTemplate = (id) => {
     setActiveTemplateId(id);
+    setCurrentSaveId(null);
     setSelectedNodeId('');
     setEditingId('');
     setEditingTitle('');
@@ -576,6 +600,7 @@ export default function ChemistryApp() {
 
   const loadSaved = (item) => {
     setActiveTemplateId('custom');
+    setCurrentSaveId(item.id);
     setNodes(item.nodes || []);
     setEdges(item.edges || []);
     setSelectedNodeId('');
@@ -591,6 +616,48 @@ export default function ChemistryApp() {
       localStorage.setItem(STORAGE_SAVED, JSON.stringify(next));
       return next;
     });
+    if (currentSaveId === id) setCurrentSaveId(null);
+  };
+
+  const createNewCustom = () => {
+    if (activeTemplateId === 'custom') {
+      const hasContent = nodes.some((n) => {
+        const label = (n.data?.label || '').trim();
+        const detail = (n.data?.description || '').trim();
+        return label || detail;
+      });
+      if (hasContent) {
+        const snapshotId = currentSaveId ?? crypto.randomUUID();
+        const snapshot = {
+          id: snapshotId,
+          name: nodes.find((n) => n.data?.isCenter)?.data?.label || 'Своя схема',
+          ts: Date.now(),
+          nodes,
+          edges,
+        };
+        setSavedSchemes((prev) => {
+          const idx = prev.findIndex((s) => s.id === snapshotId);
+          let next;
+          if (idx >= 0) {
+            next = [...prev];
+            next[idx] = snapshot;
+          } else {
+            next = [snapshot, ...prev].slice(0, 7);
+          }
+          localStorage.setItem(STORAGE_SAVED, JSON.stringify(next));
+          return next;
+        });
+      }
+    }
+    setActiveTemplateId('custom');
+    setCurrentSaveId(null);
+    setNodes([]);
+    setEdges([]);
+    setSelectedNodeId('');
+    setEditingId('');
+    setEditingTitle('');
+    setEditingDetail('');
+    setStatus('Новая своя схема');
   };
 
   const nodesWithEditing = nodes.map((node) =>
@@ -643,6 +710,7 @@ export default function ChemistryApp() {
           onReset={resetTemplate}
           onAddNode={addNode}
           onAddCenter={addCenter}
+          onNewCustom={createNewCustom}
         />
 
         <section className="grid gap-4 lg:grid-cols-[260px_minmax(0,1fr)_280px]">
